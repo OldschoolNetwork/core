@@ -47,11 +47,9 @@ import java.util.Random;
 
 public class OnboardingActivity extends Activity {
     public void openAccountRecovery(android.view.View view) { startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://oldschoolnetwork.online/account/recovery/"))); }
-    public void openAccountHelp(android.view.View view) {
-        try { startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://oldschoolnetwork.online/downloads/docs/categories/account/"))); }
-        catch (android.content.ActivityNotFoundException error) { android.widget.Toast.makeText(this, "Open oldschoolnetwork.online/downloads/docs/categories/account/ for account help.", android.widget.Toast.LENGTH_LONG).show(); }
+    public void openAccountHelp(View view) {
+        startActivity(new Intent(this,OnboardingHelpActivity.class));
     }
-
 
     private final int SCREEN_VERIFY = 0;
     private final int SCREEN_LOGIN_EMAIL = 1;
@@ -79,7 +77,13 @@ public class OnboardingActivity extends Activity {
     private Bundle authResultBundle;
 
     private ViewFlipper flipper;
+    private static final String TERMS_VERSION = "2026-11-23.1";
     private boolean acceptedCurrentTerms;
+    private boolean termsAlreadyAccepted;
+    private String renewAccount;
+    private String pendingToken;
+    private int currentUserId;
+    private boolean savingPreferences;
     private WebView termsWebView;
     private ImageView btnNextTerms, btnCreatePasswordVis, btnLoginPasswordVis, ivFinalAvatar, ivLoginAvatar, btnConfirmPasswordVis;
     private TextView tvWelcomeText, tvLoginWelcomeTitle, tvLoginSubtitleEmail, tvVerifyStatus, tvSetupStatus;
@@ -119,9 +123,9 @@ public class OnboardingActivity extends Activity {
         }
 
         initViews();
-        String renew = getIntent().getStringExtra("renew_account");
+        renewAccount = getIntent().getStringExtra("renew_account");
         String suggestedLogin = getIntent().getStringExtra("renew_login");
-        if (suggestedLogin != null || renew != null) etLoginEmail.setText(suggestedLogin != null ? suggestedLogin : renew);
+        if (suggestedLogin != null || renewAccount != null) etLoginEmail.setText(suggestedLogin != null ? suggestedLogin : renewAccount);
         setupWebViews();
         setupNavigation();
         setupPasswordToggles();
@@ -151,7 +155,7 @@ public class OnboardingActivity extends Activity {
                     if (mailBusy) return true;
                     if ("back".equals(uri.getHost())) {
                         mailChallenge = "";
-                        finishMailScreen(isLoginFlow ? SCREEN_LOGIN_PASS : SCREEN_CONFIRM);
+                        finishMailScreen(isLoginFlow ? SCREEN_LOGIN_PASS : SCREEN_PARAMS);
                         return true;
                     }
                     if ("resend".equals(uri.getHost()) && android.os.SystemClock.elapsedRealtime() >= nextSendAt) sendEmailRequest(null);
@@ -340,6 +344,11 @@ public class OnboardingActivity extends Activity {
                 return;
             }
             tvLoginEmailError.setVisibility(View.GONE);
+            Account existing = findSavedAccount(login, "", "", 0);
+            if (existing != null && !existing.name.equals(renewAccount)) {
+                showSavedAccount(existing);
+                return;
+            }
             checkUserExistsAPI(login, true);
         });
 
@@ -353,10 +362,10 @@ public class OnboardingActivity extends Activity {
                 return;
             }
             tvLoginPassError.setVisibility(View.GONE);
-            verifyPasswordAPI(validatedRealEmail.isEmpty() ? etLoginEmail.getText().toString().trim() : validatedRealEmail, pass);
+            verifyPasswordAPI(etLoginEmail.getText().toString().trim(), pass);
         });
 
-        findViewById(R.id.btnBackLoginPass).setOnClickListener(v -> flipper.setDisplayedChild(SCREEN_LOGIN_EMAIL));
+        findViewById(R.id.btnBackLoginPass).setOnClickListener(v -> { if (!mailBusy) flipper.setDisplayedChild(SCREEN_LOGIN_EMAIL); });
 
         findViewById(R.id.btnNextCreateEmail).setOnClickListener(v -> {
             String email = etCreateEmail.getText().toString().trim();
@@ -397,61 +406,51 @@ public class OnboardingActivity extends Activity {
             }
             tvDetailsError.setVisibility(View.GONE);
             processUsernameLogic();
-            flipper.setDisplayedChild(SCREEN_TERMS);
-            acceptedCurrentTerms = false; btnNextTerms.setClickable(false); btnNextTerms.setAlpha(0.3f);
-            loadCurrentTerms();
-            termsWebView.requestFocus(View.FOCUS_DOWN);
+            showTerms();
         });
 
         findViewById(R.id.btnBackDetails).setOnClickListener(v -> flipper.setDisplayedChild(SCREEN_CREATE_PASS));
 
         btnNextTerms.setOnClickListener(v -> {
+            if (!acceptedCurrentTerms) return;
+            if (pendingToken != null) {
+                flipper.setDisplayedChild(SCREEN_PARAMS);
+                return;
+            }
             tvConfirmEmail.setText(etCreateEmail.getText().toString());
             etConfirmPassword.setText(etCreatePassword.getText().toString());
             flipper.setDisplayedChild(SCREEN_CONFIRM);
         });
 
-        findViewById(R.id.btnBackTerms).setOnClickListener(v -> flipper.setDisplayedChild(SCREEN_DETAILS));
+        findViewById(R.id.btnBackTerms).setOnClickListener(v -> {
+            if (pendingToken != null) {
+                pendingToken = null;
+                flipper.setDisplayedChild(SCREEN_LOGIN_PASS);
+            } else flipper.setDisplayedChild(SCREEN_DETAILS);
+        });
 
         btnNextConfirm.setOnClickListener(v -> {
-            flipper.setDisplayedChild(SCREEN_SETUP);
-            registerUserAPI();
+            cbCloud.setChecked(true);
+            cbLoc.setChecked(true);
+            cbData.setChecked(true);
+            flipper.setDisplayedChild(SCREEN_PARAMS);
         });
 
         findViewById(R.id.btnBackConfirm).setOnClickListener(v -> flipper.setDisplayedChild(SCREEN_TERMS));
 
         findViewById(R.id.btnNextParams).setOnClickListener(v -> {
-            saveUserPreferences();
-            SharedPreferences prefs = getSharedPreferences("ON_SECURE_PREFS", Context.MODE_PRIVATE);
-
-            String displayName;
-            String userEmail = isLoginFlow ? validatedRealEmail : etCreateEmail.getText().toString().trim();
-
-            if (isLoginFlow) {
-                String name = prefs.getString("name", "");
-                String surname = prefs.getString("surname", "");
-                String fullName = (name + " " + surname).trim();
-
-                if (!fullName.isEmpty()) {
-                    displayName = fullName;
-                } else {
-                    displayName = prefs.getString("username", userEmail);
-                }
-            } else {
-                String name = etRegName.getText().toString().trim();
-                String surname = etRegSurname.getText().toString().trim();
-                displayName = (name + " " + surname).trim();
-            }
-
-            tvWelcomeText.setText("Welcome, " + displayName + "!");
-
-            // Динамически запрашиваем актуальную аватарку с сервера именно для этого юзера
-            fetchAndShowWelcomeData(userEmail);
-
-            flipper.setDisplayedChild(SCREEN_WELCOME);
+            if (isLoginFlow) saveOnboardingPreferences();
+            else registerUserAPI();
         });
-
-        findViewById(R.id.btnBackParams).setVisibility(View.GONE);
+        findViewById(R.id.btnBackParams).setOnClickListener(v -> {
+            if (savingPreferences || mailBusy) return;
+            if (isLoginFlow && !termsAlreadyAccepted) {
+                showTerms();
+            } else if (isLoginFlow) {
+                pendingToken = null;
+                flipper.setDisplayedChild(SCREEN_LOGIN_PASS);
+            } else flipper.setDisplayedChild(SCREEN_CONFIRM);
+        });
 
         btnStart.setOnClickListener(v -> {
             if (getSharedPreferences("ON_SECURE_PREFS", Context.MODE_PRIVATE).getString("server_token", "").isEmpty()) {
@@ -567,9 +566,17 @@ public class OnboardingActivity extends Activity {
 
                     if (isForLogin) {
                         if (exists) {
+                            String username = userObj == null ? "" : userObj.optString("username");
+                            int userId = userObj == null ? 0 : userObj.optInt("id");
+                            Account existing = findSavedAccount(login, username, "", userId);
+                            if (existing != null && !existing.name.equals(renewAccount)) {
+                                showSavedAccount(existing);
+                                return;
+                            }
                             isLoginFlow = true;
-                            validatedRealEmail = realEmail;
-                            tvLoginSubtitleEmail.setText(realEmail);
+                            validatedRealEmail = "";
+                            etLoginPassword.setText("");
+                            tvLoginSubtitleEmail.setText(username.isEmpty() ? login : "@" + username);
 
                             setBase64Avatar(avatarBase64, ivLoginAvatar);
 
@@ -599,6 +606,45 @@ public class OnboardingActivity extends Activity {
         }).start();
     }
 
+    private Account findSavedAccount(String login, String canonicalUsername, String onId, int userId) {
+        AccountManager manager = AccountManager.get(this);
+        for (Account account : manager.getAccountsByType(ONAccount.ACCOUNT_TYPE)) {
+            String username = account.name.startsWith("@") ? account.name.substring(1) : "";
+            String email = manager.getUserData(account, "email");
+            String localId = manager.getUserData(account, "on_id");
+            if ((!login.isEmpty() && (login.equalsIgnoreCase(account.name) || login.equalsIgnoreCase(email)
+                    || login.equalsIgnoreCase(username) || login.equalsIgnoreCase(localId)))
+                    || (!canonicalUsername.isEmpty() && canonicalUsername.equalsIgnoreCase(username))
+                    || (!onId.isEmpty() && onId.equals(localId))
+                    || (userId > 0 && String.valueOf(userId).equals(manager.getUserData(account, "user_db_id")))) {
+                return account;
+            }
+        }
+        return null;
+    }
+
+    private void showSavedAccount(Account existing) {
+        new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Account already on this device")
+                .setMessage("Choose this account from Switch account, or sign in again to renew its session.")
+                .setNegativeButton("Cancel", null)
+                .setNeutralButton("Switch account", (dialog, which) -> finish())
+                .setPositiveButton("Sign in again", (dialog, which) -> {
+                    renewAccount = existing.name;
+                    String id = AccountManager.get(this).getUserData(existing, "on_id");
+                    if (id != null && !id.isEmpty()) etLoginEmail.setText(id);
+                    checkUserExistsAPI(etLoginEmail.getText().toString().trim(), true);
+                }).show();
+    }
+
+    private void showTerms() {
+        acceptedCurrentTerms = false;
+        btnNextTerms.setEnabled(false);
+        btnNextTerms.setAlpha(0.3f);
+        flipper.setDisplayedChild(SCREEN_TERMS);
+        loadCurrentTerms();
+        termsWebView.requestFocus(View.FOCUS_DOWN);
+    }
+
     private JSONObject mailRequest;
     private String mailChallenge = "", mailDestination = "";
     private boolean mailBusy;
@@ -610,7 +656,7 @@ public class OnboardingActivity extends Activity {
 
     private void verifyPasswordAPI(String login, String password) {
         try {
-            mailRequest = new JSONObject().put("login",login).put("password",password);
+            mailRequest = new JSONObject().put("login",login).put("password",password).put("include_onboarding",true);
             isLoginFlow = true;
             beginMail();
         } catch (org.json.JSONException e) { throw new IllegalStateException(e); }
@@ -621,15 +667,17 @@ public class OnboardingActivity extends Activity {
         mailDestination = "";
         nextSendAt = 0;
         mailGeneration++;
-        findViewById(R.id.onboardingHelp).setVisibility(View.GONE);
-        flipper.setDisplayedChild(SCREEN_OTP);
+        if (!isLoginFlow) {
+            flipper.setDisplayedChild(SCREEN_SETUP);
+            btnTryAgainSetup.setVisibility(View.GONE);
+            setupProgress.setVisibility(View.VISIBLE);
+        }
         sendEmailRequest(null);
     }
 
     private void finishMailScreen(int nextScreen) {
         mailView.removeCallbacks(mailTimer);
         flipper.setDisplayedChild(nextScreen);
-        findViewById(R.id.onboardingHelp).setVisibility(View.VISIBLE);
     }
 
     private void mailNotice(String message) {
@@ -655,6 +703,7 @@ public class OnboardingActivity extends Activity {
             if (code != null) body.put("challenge",mailChallenge).put("code",code);
         } catch (org.json.JSONException e) { throw new IllegalStateException(e); }
         mailBusy = true;
+        findViewById(R.id.btnNextLoginPass).setEnabled(false);
         mailTimer.run();
         mailNotice(code == null ? "Requesting your email code…" : "Checking your code…");
         final String flow = isLoginFlow ? "login" : "register";
@@ -664,25 +713,24 @@ public class OnboardingActivity extends Activity {
                 runOnUiThread(() -> {
                     if (isFinishing()) return;
                     mailBusy = false;
+                    findViewById(R.id.btnNextLoginPass).setEnabled(true);
                     nextSendAt = Math.max(nextSendAt,android.os.SystemClock.elapsedRealtime()+1000L*result.optInt("retry_after",0));
                     String status = result.optString("status");
                     if (status.equals("code_required")) {
                         mailChallenge = result.optString("challenge");
                         mailDestination = result.optString("destination");
                         mailGeneration++;
+                        flipper.setDisplayedChild(SCREEN_OTP);
                         mailNotice(mailDestination);
-                    } else if (code != null && status.equals("success") && result.optJSONObject("user") != null && !result.optString("token").isEmpty()) {
+                    } else if (status.equals("success") && result.optJSONObject("user") != null && !result.optString("token").isEmpty()) {
                         mailChallenge = "";
                         mailRequest = null;
                         completeVerifiedAccount(result);
                     } else {
-                        if (code == null && isLoginFlow && "Invalid credentials.".equals(result.optString("message"))) {
-                            finishMailScreen(SCREEN_LOGIN_PASS);
-                            tvLoginPassError.setText("Incorrect password. Try again.");
-                            tvLoginPassError.setVisibility(View.VISIBLE);
-                        }
+                        String message = result.optString("message","Could not complete verification.");
                         if (status.equals("expired")) mailChallenge = "";
-                        mailNotice(result.optString("message","Could not complete verification."));
+                        if (flipper.getDisplayedChild() == SCREEN_OTP) mailNotice(message);
+                        else showMailStartError(message);
                     }
                     mailTimer.run();
                 });
@@ -690,36 +738,117 @@ public class OnboardingActivity extends Activity {
                 runOnUiThread(() -> {
                     if (isFinishing()) return;
                     mailBusy = false;
-                    mailTimer.run();
-                    mailNotice("Could not reach email verification. Check your connection and try again.");
+                    findViewById(R.id.btnNextLoginPass).setEnabled(true);
+                    String message = "Could not reach ON Account. Check your connection and try again.";
+                    if (flipper.getDisplayedChild() == SCREEN_OTP) mailNotice(message);
+                    else showMailStartError(message);
                 });
             }
         },"on-account-email").start();
+    }
+
+    private void showMailStartError(String message) {
+        if (isLoginFlow) {
+            tvLoginPassError.setText(message);
+            tvLoginPassError.setVisibility(View.VISIBLE);
+        } else {
+            tvSetupStatus.setText(message);
+            setupProgress.setVisibility(View.GONE);
+            btnTryAgainSetup.setVisibility(View.VISIBLE);
+        }
     }
 
     private void completeVerifiedAccount(JSONObject result) {
         JSONObject user = result.optJSONObject("user");
         validatedRealEmail = user.optString("email");
         currentOnId = user.optString("on_id");
+        currentUserId = user.optInt("id");
         currentUsername = user.optString("username");
         currentName = user.optString("name");
         currentSurname = user.optString("surname");
         currentPhone = user.optString("phone");
         currentAvatar = user.optString("avatar_base64");
         if (isLoginFlow) {
-            AccountManager manager = AccountManager.get(this);
-            for (Account account : manager.getAccountsByType(ONAccount.ACCOUNT_TYPE)) {
-                if ((currentOnId.equals(manager.getUserData(account,"on_id")) || account.name.equalsIgnoreCase("@"+currentUsername))
-                        && !account.name.equals(getIntent().getStringExtra("renew_account"))) {
-                    new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Account already added")
-                        .setMessage("Select this account from Switch account.").setPositiveButton("OK",(d,w)->finish()).show();
-                    return;
+            Account duplicate = findSavedAccount(validatedRealEmail, currentUsername, currentOnId, currentUserId);
+            if ((duplicate != null && !duplicate.name.equals(renewAccount))
+                    || (renewAccount != null && duplicate == null)) {
+                finishMailScreen(SCREEN_LOGIN_EMAIL);
+                if (duplicate != null && renewAccount == null) showSavedAccount(duplicate);
+                else {
+                    tvLoginEmailError.setText("Sign in with the selected account.");
+                    tvLoginEmailError.setVisibility(View.VISIBLE);
                 }
+                return;
             }
         }
+        pendingToken = result.optString("token");
+        if (!isLoginFlow) {
+            finishAccountSetup();
+            return;
+        }
+        JSONObject onboarding = result.optJSONObject("onboarding");
+        termsAlreadyAccepted = onboarding != null && onboarding.optBoolean("terms_accepted");
+        JSONObject settings = onboarding == null ? null : onboarding.optJSONObject("settings");
+        cbCloud.setChecked(settings == null || settings.optInt("cloud_sync",1)==1);
+        cbLoc.setChecked(settings == null || settings.optInt("location_enabled",1)==1);
+        cbData.setChecked(settings == null || settings.optInt("analytics_enabled",1)==1);
+        if (renewAccount != null && termsAlreadyAccepted && settings != null) {
+            finishAccountSetup();
+        } else if (termsAlreadyAccepted) {
+            finishMailScreen(SCREEN_PARAMS);
+        } else {
+            finishMailScreen(SCREEN_TERMS);
+            showTerms();
+        }
+    }
+
+    private void saveOnboardingPreferences() {
+        if (pendingToken == null || savingPreferences) return;
+        final View next = findViewById(R.id.btnNextParams);
+        final String token = pendingToken;
+        final JSONObject body;
+        try {
+            body = new JSONObject().put("token",token).put("terms_accepted",acceptedCurrentTerms)
+                    .put("terms_version",TERMS_VERSION).put("cloud_sync",cbCloud.isChecked()?1:0)
+                    .put("location_enabled",cbLoc.isChecked()?1:0).put("analytics_enabled",cbData.isChecked()?1:0);
+        } catch (org.json.JSONException impossible) { return; }
+        savingPreferences = true;
+        next.setEnabled(false);
+        cbCloud.setEnabled(false);
+        cbLoc.setEnabled(false);
+        cbData.setEnabled(false);
+        new Thread(() -> {
+            String failure = null;
+            try {
+                JSONObject result = CoreSession.request("ecosystem.php?action=account_core_onboarding", body);
+                if (!"ok".equals(result.optString("status"))) failure = result.optString("message","Could not save your choices.");
+            } catch (Exception error) { failure = "Could not save your choices. Check the connection and try again."; }
+            final String notice = failure;
+            runOnUiThread(() -> {
+                if (isFinishing()) return;
+                savingPreferences = false;
+                next.setEnabled(true);
+                cbCloud.setEnabled(true);
+                cbLoc.setEnabled(true);
+                cbData.setEnabled(true);
+                if (!token.equals(pendingToken)) return;
+                if (notice != null) android.widget.Toast.makeText(this,notice,android.widget.Toast.LENGTH_LONG).show();
+                else finishAccountSetup();
+            });
+        }, "on-core-preferences").start();
+    }
+
+    private void finishAccountSetup() {
         String password = (isLoginFlow ? etLoginPassword : etCreatePassword).getText().toString();
-        persistAccountToSystem(validatedRealEmail,password,result.optString("token"));
-        finishMailScreen(SCREEN_PARAMS);
+        persistAccountToSystem(validatedRealEmail,password,pendingToken);
+        pendingToken = null;
+        etLoginPassword.setText("");
+        etCreatePassword.setText("");
+        etConfirmPassword.setText("");
+        String fullName = (currentName + " " + currentSurname).trim();
+        tvWelcomeText.setText("Welcome, " + (fullName.isEmpty() ? currentUsername : fullName) + "!");
+        fetchAndShowWelcomeData(validatedRealEmail);
+        finishMailScreen(SCREEN_WELCOME);
     }
 
     private void loadCurrentTerms() {
@@ -731,36 +860,29 @@ public class OnboardingActivity extends Activity {
                 try (BufferedReader reader = new BufferedReader(new InputStreamReader(connection.getInputStream(), "UTF-8"))) {
                     String line; while ((line=reader.readLine())!=null) html.append(line).append('\n');
                 } finally { connection.disconnect(); }
-                if (!html.toString().contains("var termsVersion='2026-11-23.1'")) throw new java.io.IOException("The server has not published the current rules yet.");
+                if (!html.toString().contains("var termsVersion='" + TERMS_VERSION + "'")) throw new java.io.IOException("The server has not published the current rules yet.");
                 runOnUiThread(() -> termsWebView.loadDataWithBaseURL("https://api.oldschoolnetwork.online/v1/on-account/web/terms.html", html.toString().replace("<html lang=\"en\"", "<html data-core=\"true\" lang=\"en\""), "text/html", "UTF-8", null));
             } catch (Exception error) { runOnUiThread(() -> {
                 String message = error.getMessage() != null && error.getMessage().contains("current rules")
                         ? "The server has not published the current Platform Rules yet. Registration will be available after the server update."
                         : "Could not load the Platform Rules. Check your connection and return to this step to try again.";
                 termsWebView.loadData("<html><body><p>" + message + "</p></body></html>", "text/html", "UTF-8");
-                acceptedCurrentTerms=false; btnNextTerms.setClickable(false); btnNextTerms.setAlpha(0.3f);
+                acceptedCurrentTerms=false; btnNextTerms.setEnabled(false); btnNextTerms.setAlpha(0.3f);
             }); }
         }, "on-core-terms").start();
     }
     private void registerUserAPI() {
-        if (!acceptedCurrentTerms) { flipper.setDisplayedChild(SCREEN_TERMS); loadCurrentTerms(); return; }
+        if (!acceptedCurrentTerms) { showTerms(); return; }
         try {
             isLoginFlow = false;
-            mailRequest = new JSONObject().put("terms_accepted",true).put("terms_version","2026-11-23.1")
+            mailRequest = new JSONObject().put("terms_accepted",true).put("terms_version",TERMS_VERSION)
                 .put("email",etCreateEmail.getText().toString().trim()).put("password",etCreatePassword.getText().toString())
                 .put("name",etRegName.getText().toString().trim()).put("surname",etRegSurname.getText().toString().trim())
-                .put("username",etRegUsername.getText().toString().replace("@","").trim());
+                .put("username",etRegUsername.getText().toString().replace("@","").trim())
+                .put("cloud_sync",cbCloud.isChecked()?1:0).put("location",cbLoc.isChecked()?1:0)
+                .put("analytics",cbData.isChecked()?1:0);
             beginMail();
         } catch (org.json.JSONException e) { throw new IllegalStateException(e); }
-    }
-
-    private void saveUserPreferences() {
-        SharedPreferences prefs = getSharedPreferences("ON_SECURE_PREFS", Context.MODE_PRIVATE);
-        SharedPreferences.Editor editor = prefs.edit();
-        editor.putBoolean("cloud_sync", cbCloud.isChecked());
-        editor.putBoolean("location_enabled", cbLoc.isChecked());
-        editor.putBoolean("analytics_enabled", cbData.isChecked());
-        editor.commit();
     }
 
     private void persistAccountToSystem(String userEmail, String password,String serverToken) {
@@ -795,6 +917,9 @@ public class OnboardingActivity extends Activity {
             editor.putString("username", currentUsername);
             editor.putString("phone", currentPhone);
             editor.putString("avatar_base64", currentAvatar);
+            editor.putBoolean("cloud_sync",cbCloud.isChecked());
+            editor.putBoolean("location_enabled",cbLoc.isChecked());
+            editor.putBoolean("analytics_enabled",cbData.isChecked());
             editor.commit();
 
             AccountManager am = AccountManager.get(this);
@@ -816,6 +941,7 @@ public class OnboardingActivity extends Activity {
                 am.setUserData(account, "surname", currentSurname);
             }
             am.setUserData(account,"server_token",serverToken);
+            if (currentUserId > 0) am.setUserData(account,"user_db_id",String.valueOf(currentUserId));
             SystemAccounts.visibility(this,am,account);
 
             if (authResponse != null) {
@@ -909,7 +1035,7 @@ public class OnboardingActivity extends Activity {
                         ("onterms://accept".equals(url) || "onterms://revoke".equals(url))) {
                     acceptedCurrentTerms = url.endsWith("accept");
                     btnNextTerms.setAlpha(acceptedCurrentTerms ? 1f : 0.3f);
-                    btnNextTerms.setClickable(acceptedCurrentTerms);
+                    btnNextTerms.setEnabled(acceptedCurrentTerms);
                 }
                 return true;
             }

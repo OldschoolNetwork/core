@@ -50,6 +50,7 @@
             android:exported="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <activity android:name=".OnboardingHelpActivity" android:exported="false" android:theme="@android:style/Theme.Holo.NoActionBar" />
         <activity android:name=".OnboardingActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden" />
         <activity android:name=".ProfilesActivity" android:exported="false" />
         <activity android:name=".CropActivity" android:exported="false" />

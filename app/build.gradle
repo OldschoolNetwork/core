@@ -8,8 +8,8 @@ android {
         applicationId "com.oldschoolnetwork.core"
         minSdkVersion 14
         targetSdkVersion 28
-        versionCode 17
-        versionName "ONC-alpha-0.62"
+        versionCode 18
+        versionName "ONC-alpha-0.63"
 
         vectorDrawables.useSupportLibrary = true
     }

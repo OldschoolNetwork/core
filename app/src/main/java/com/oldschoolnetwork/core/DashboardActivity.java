@@ -134,7 +134,7 @@ public class DashboardActivity extends AppCompatActivity {
                 conn.setConnectTimeout(5000);
                 conn.setDoOutput(true);
 
-                String payload = new JSONObject().put("token",currentToken).toString();
+                String payload = new JSONObject().put("token",currentToken).put("core_preferences",true).toString();
                 OutputStream os = conn.getOutputStream();
                 os.write(payload.getBytes("UTF-8"));
                 os.close();
@@ -162,6 +162,7 @@ public class DashboardActivity extends AppCompatActivity {
                             ed.putString("avatar_base64", userObj.optString("avatar_base64", ""));
                             ed.commit();
                         }
+                        if (res.optBoolean("analytics_enabled")) CoreDiagnostics.recordLaunch(this,currentToken);
                         runOnUiThread(this::updateUI);
                     } else if ("deleted".equals(res.optString("status"))
                             || (res.has("exists") && !res.optBoolean("exists") && !res.has("error") && !"error".equals(res.optString("status")))) {

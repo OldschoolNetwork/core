@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.63 — 2026-11-30
+
+Detect existing device accounts before asking for credentials. Sign-in supports the saved two-step setting. Onboarding restores privacy choices and has offline help and a built-in online wiki.
+
 ## 0.62 — 2026-11-25
 
 The Active sessions screen and native account panels use Android Holo. Active sessions identifies this device, shows session details, and offers sign-in when the current session has expired.
