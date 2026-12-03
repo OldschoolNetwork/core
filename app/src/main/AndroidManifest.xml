@@ -4,6 +4,7 @@
     package="com.oldschoolnetwork.core">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.INSTALL_PACKAGES" />
@@ -70,6 +71,7 @@
         <activity android:name=".SmartAuthProtectionActivity" android:exported="false" android:theme="@android:style/Theme.Holo.NoActionBar" />
         <activity android:name=".UpdateActivity" android:exported="false" />
 
+        <service android:name=".PromptDeliveryService" android:exported="false" />
         <!-- Сервисы -->
         <service
             android:name=".ONAuthenticatorService"

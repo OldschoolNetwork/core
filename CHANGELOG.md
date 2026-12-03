@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.64 — 2026-12-03
+
+Enable background sign-in alerts in Security. Tap a request to review the service, match a number or block the sign-in. The account switcher displays cached profile photos and names.
+
 ## 0.63 — 2026-11-30
 
 Detect existing device accounts before asking for credentials. Sign-in supports the saved two-step setting. Onboarding restores privacy choices and has offline help and a built-in online wiki.

@@ -16,6 +16,7 @@ public class BootReceiver extends BroadcastReceiver {
         if (Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) {
             Intent serviceIntent = new Intent(context, ONCoreService.class);
             if(android.os.Build.VERSION.SDK_INT<26)context.startService(serviceIntent);
+            PromptDeliveryService.startIfEnabled(context);
             ServiceUpdates.schedule(context);
             ServiceSilentInstaller.recover(context,true);
         }

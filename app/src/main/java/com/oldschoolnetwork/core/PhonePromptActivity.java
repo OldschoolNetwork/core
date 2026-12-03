@@ -27,7 +27,7 @@ public final class PhonePromptActivity extends Activity {
     private TextView status;
     private String requestId;
 
-    static Intent show(Activity activity, JSONObject prompt) {
+    static Intent show(android.content.Context activity, JSONObject prompt) {
         return new Intent(activity, PhonePromptActivity.class).putExtra(REQUEST, prompt.toString());
     }
 
@@ -55,8 +55,14 @@ public final class PhonePromptActivity extends Activity {
         content.setBackgroundResource(R.drawable.bg_core_main);
         screen.addView(content);
         setContentView(screen);
+        android.widget.ImageView emblem = new android.widget.ImageView(this);
+        emblem.setImageResource(R.drawable.on_auth_security_emblem);
+        emblem.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        LinearLayout.LayoutParams mark = new LinearLayout.LayoutParams(dp(72), dp(72));
+        mark.bottomMargin = dp(20);
+        content.addView(emblem, mark);
         text("ON Account", 17, 0xff42cbe9);
-        text("Confirm a sign-in", 30, Color.WHITE);
+        text("Are you trying to sign in?", 30, Color.WHITE);
         text("Service: " + prompt.optString("client_name"), 16, Color.WHITE);
         text("Requested: " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
                 .format(new Date(prompt.optLong("issued") * 1000)), 14, 0xffb9c5ce);
@@ -73,7 +79,18 @@ public final class PhonePromptActivity extends Activity {
             button.setContentDescription("Confirm with number " + number);
             button.setOnClickListener(view -> respond(false, number));
             choices.add(button);
-            numbers.addView(button, new LinearLayout.LayoutParams(0, dp(55), 1));
+            android.graphics.drawable.GradientDrawable tile = new android.graphics.drawable.GradientDrawable();
+            tile.setCornerRadius(dp(16));
+            tile.setColor(0xff134653);
+            tile.setStroke(dp(1), 0xff4cbcca);
+            button.setBackgroundDrawable(tile);
+            button.setTextColor(Color.WHITE);
+            button.setTextSize(23);
+            LinearLayout.LayoutParams slot = new LinearLayout.LayoutParams(0, dp(60), 1);
+            if (i > 0) slot.leftMargin = dp(10);
+            slot.topMargin = dp(10);
+            slot.bottomMargin = dp(16);
+            numbers.addView(button, slot);
         }
         choices.add(action("No, it wasn't me", () -> respond(true, "")));
         status = text("", 14, Color.WHITE);

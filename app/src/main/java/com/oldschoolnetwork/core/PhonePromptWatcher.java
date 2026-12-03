@@ -28,7 +28,7 @@ final class PhonePromptWatcher {
     }
 
     private void check() {
-        if (!running || busy) return;
+        if (!running || busy || (PromptDeliveryService.enabled(activity) && PromptDeliveryService.available(activity))) return;
         if (!new ONAccount(activity).isLoggedIn()) {
             main.postDelayed(check, 8000);
             return;

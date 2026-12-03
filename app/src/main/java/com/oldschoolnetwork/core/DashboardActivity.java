@@ -94,7 +94,15 @@ public class DashboardActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        phonePrompts.start();
+        if (PromptDeliveryService.enabled(this) && PromptDeliveryService.available(this)) {
+            PromptDeliveryService.startIfEnabled(this);
+        } else {
+            phonePrompts.start();
+            if (onAccount.isLoggedIn() && !PromptDeliveryService.prefs(this).getBoolean("introduced", false)) {
+                PromptDeliveryService.prefs(this).edit().putBoolean("introduced", true).apply();
+                PromptDeliveryService.configure(this);
+            }
+        }
         validateSessionIntegrity();
 
         // Магия: если разлогинились (кнопкой Sign Out), проверяем наличие других аккаунтов
@@ -270,6 +278,18 @@ public class DashboardActivity extends AppCompatActivity {
         } catch (Exception e) { e.printStackTrace(); }
     }
 
+    private static void bindAccountAvatar(ImageView avatar, String encoded) {
+        if (encoded == null || encoded.isEmpty()) return;
+        if (encoded.startsWith("data:image/")) encoded = encoded.substring(encoded.indexOf(',') + 1);
+        try {
+            byte[] bytes = Base64.decode(encoded, Base64.DEFAULT);
+            Bitmap image = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+            if (image != null) avatar.setImageBitmap(image);
+        } catch (IllegalArgumentException ignored) {
+            // Keep the previous image if a cached or remote picture cannot be decoded.
+        }
+    }
+
     private void showAccountSwitcher() {
         BottomSheetDialog dialog = new BottomSheetDialog(this);
         View view = getLayoutInflater().inflate(R.layout.layout_account_switcher, null);
@@ -318,9 +338,17 @@ public class DashboardActivity extends AppCompatActivity {
             TextView email = itemView.findViewById(R.id.item_account_email);
             ImageView avatar = itemView.findViewById(R.id.item_account_avatar);
 
-            email.setText(acc.name);
-            name.setText("Fetching data...");
-
+            String login = SystemAccounts.privateLogin(this, acc);
+            String savedId = am.getUserData(acc, "on_id");
+            boolean active = onAccount.isLoggedIn() && (savedId != null && !savedId.isEmpty()
+                    ? savedId.equals(onAccount.getOnId())
+                    : acc.name.equalsIgnoreCase("@" + onAccount.getUsername()) || login.equalsIgnoreCase(onAccount.getEmail()));
+            String first = active ? onAccount.getName() : am.getUserData(acc, "name");
+            String last = active ? onAccount.getSurname() : am.getUserData(acc, "surname");
+            String cachedName = ((first == null ? "" : first) + " " + (last == null ? "" : last)).trim();
+            name.setText(cachedName.isEmpty() ? acc.name : cachedName);
+            email.setText(active ? onAccount.getEmail() : login);
+            bindAccountAvatar(avatar, active ? onAccount.getAvatar() : am.getUserData(acc, "avatar_base64"));
             new Thread(() -> {
                 try {
                     URL url = new URL("https://api.oldschoolnetwork.online/v1/on-account/api/ecosystem.php?action=session_check");
@@ -354,13 +382,8 @@ public class DashboardActivity extends AppCompatActivity {
                             final String displayStr = fullName.trim().isEmpty() ? fetchedUsername : fullName.trim();
 
                             runOnUiThread(() -> {
-                                name.setText(displayStr);
-                                if (!fetchedAvatar.isEmpty()) {
-                                    byte[] bytes = Base64.decode(fetchedAvatar, Base64.DEFAULT);
-                                    avatar.setImageBitmap(BitmapFactory.decodeByteArray(bytes, 0, bytes.length));
-                                } else {
-                                    avatar.setImageResource(R.drawable.default_avatar);
-                                }
+                                if (!displayStr.isEmpty()) name.setText(displayStr);
+                                if (!fetchedAvatar.isEmpty()) bindAccountAvatar(avatar, fetchedAvatar);
                             });
                         }
                     } else if ("deleted".equals(res.optString("status"))
@@ -371,11 +394,12 @@ public class DashboardActivity extends AppCompatActivity {
                         });
                     }
                 } catch (Exception e) {
-                    runOnUiThread(() -> name.setText(acc.name.split("@")[0]));
+                    // Keep the locally saved profile when offline.
                 }
             }).start();
 
             itemView.setOnClickListener(v -> {
+                if (active) { dialog.dismiss(); return; }
                 if (name.getText().toString().equals("Account Deleted")) {
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP_MR1) {
                         am.removeAccountExplicitly(acc);

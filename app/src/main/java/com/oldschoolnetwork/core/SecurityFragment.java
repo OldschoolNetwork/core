@@ -33,6 +33,7 @@ public class SecurityFragment extends Fragment {
         rootView = inflater.inflate(R.layout.fragment_security, container, false);
         onAccount = new ONAccount(requireContext());
 
+        rootView.findViewById(R.id.row_signin_alerts).setOnClickListener(v -> PromptDeliveryService.configure(requireActivity()));
         View rowSmartAuth = rootView.findViewById(R.id.row_smartauth_protection);
         if (rowSmartAuth != null) rowSmartAuth.setOnClickListener(v->startActivity(new Intent(requireContext(),AccountPanelActivity.class)));
         View rowVault = rootView.findViewById(R.id.row_password_vault);
